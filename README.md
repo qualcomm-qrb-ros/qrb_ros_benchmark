@@ -199,22 +199,63 @@ For more usage, please see: [ros2_benchmark](https://github.com/NVIDIA-ISAAC-ROS
 
 ## 👨‍💻 Build from Source
 
-Download the source code and build with colcon:
+`main` targets Ubuntu 26.04 ARM64 with ROS Lyrical installed. The Lyrical
+build and runtime validation is tracked in [issue #23](https://github.com/qualcomm-qrb-ros/qrb_ros_benchmark/issues/23).
+The benchmark framework does not directly depend on QNN: synthetic Image/IMU
+playback and monitoring can be validated independently. Benchmarking a pipeline
+that includes QNN inference still requires a ready QNN runtime.
+
+Install build tools and Qualcomm dependencies (the QIRP PPA has no Resolute index):
 
 ```bash
-source /opt/ros/jazzy/setup.bash && \
-mkdir -p ~/ros-ws/src && \
-cd ~/ros-ws/src && \
-git clone https://github.com/qualcomm-qrb-ros/ros2_benchmark.git && \
-git clone https://github.com/qualcomm-qrb-ros/qrb_ros_transport.git && \
-git clone https://github.com/qualcomm-qrb-ros/lib_mem_dmabuf.git && \
-git clone https://github.com/qualcomm-qrb-ros/qrb_ros_imu.git && \
-git clone https://github.com/qualcomm-qrb-ros/dmabuf_transport.git && \
-git clone https://github.com/qualcomm-qrb-ros/qrb_ros_benchmark.git && \
-git clone https://github.com/qualcomm-qrb-ros/qrb_ros_interfaces.git && \
-cd ~/ros-ws/ && \
+sudo apt-get update
+sudo apt-get install -y git git-lfs curl software-properties-common python3-colcon-common-extensions python3-rosdep
+sudo add-apt-repository -y ppa:ubuntu-qcom-iot/qcom-ppa
+sudo apt-get update
+source /opt/ros/lyrical/setup.bash
+mkdir -p ~/ros-ws/src
+cd ~/ros-ws/src
+git lfs install
+for repo in ros2_benchmark qrb_ros_transport lib_mem_dmabuf dmabuf_transport qrb_ros_benchmark qrb_ros_interfaces; do
+  git clone --branch main https://github.com/qualcomm-qrb-ros/${repo}.git
+done
+cd ~/ros-ws
+if [ ! -f /etc/ros/rosdep/sources.list.d/20-default.list ]; then
+  sudo rosdep init
+fi
+curl -fsSL https://raw.githubusercontent.com/qualcomm-qrb-ros/qrb_ros_distro/main/qrb-ros-dep/qcom-distribution.yaml -o qcom-distribution.yaml
+printf 'yaml file://%s/qcom-distribution.yaml\n' "$PWD" | sudo tee /etc/ros/rosdep/sources.list.d/30-qcom.list
+rosdep update
+rosdep install -y --rosdistro lyrical --from-paths src --ignore-src
 colcon build --packages-up-to qrb_ros_benchmark
+source install/setup.bash
 ```
+
+### Non-QNN functional validation
+
+Run the synthetic Image and QRB IMU recording/playback/monitoring checks:
+
+```bash
+export ROS_DOMAIN_ID=97
+export ROS_AUTOMATIC_DISCOVERY_RANGE=LOCALHOST
+python3 src/qrb_ros_benchmark/scripts/benchmark_smoke_test.py
+```
+
+Each case records 10 messages, replays 100 messages, and checks that the monitor
+receives all 100. Logs and `results.json` are written to `functional-results/`;
+the script exits unsuccessfully on a failed case. This checks functional message
+flow, not target performance or QNN inference. No physical IMU or model is needed.
+
+On a target with working DMA heaps, additionally test the image adapters:
+
+```bash
+python3 src/qrb_ros_benchmark/scripts/benchmark_smoke_test.py --include-dma --output functional-results-dma
+```
+
+CI runs the non-DMA cases against the built Debian packages. Target-device results
+and any remaining dependency blockers are recorded in issue #23. The Jazzy
+installation and live IMU example above require their matching Jazzy environment;
+the live example also requires an installed and working `qrb_ros_imu` driver.
 
 ---
 

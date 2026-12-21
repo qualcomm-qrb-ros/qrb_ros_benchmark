@@ -13,6 +13,50 @@ jobs:
     uses: qualcomm-qrb-ros/qrb_ros_gh_actions/.github/workflows/ubuntu-build.yml@main
     with:
       ros-distro: lyrical
-    # with:
-    #   # QRB ROS dependency
-    #   dependencies: "qualcomm-qrb-ros/qrb_ros_transport qualcomm-qrb-ros/lib_mem_dmabuf"
+      dependencies: >-
+        qualcomm-qrb-ros/ros2_benchmark
+        qualcomm-qrb-ros/qrb_ros_transport
+        qualcomm-qrb-ros/lib_mem_dmabuf
+        qualcomm-qrb-ros/dmabuf_transport
+        qualcomm-qrb-ros/qrb_ros_interfaces
+      env_setup_commands: |
+        sudo add-apt-repository -y ppa:ubuntu-qcom-iot/qcom-ppa
+        sudo apt-get update
+        sudo apt-get install -y git-lfs
+        git lfs install
+
+  smoke-test:
+    needs: ros-build
+    runs-on: ubuntu-26.04-arm
+    container: ros:lyrical
+    steps:
+      - uses: actions/checkout@v6.0.2
+      - uses: actions/download-artifact@v4
+        with:
+          name: ubuntu-build-results-lyrical
+          path: build-results
+      - name: Install built packages and smoke-test dependencies
+        shell: bash
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y software-properties-common
+          sudo add-apt-repository -y ppa:ubuntu-qcom-iot/qcom-ppa
+          sudo apt-get update
+          mapfile -t packages < <(find build-results -name '*.deb' ! -name '*dbgsym*')
+          test "${#packages[@]}" -gt 0
+          for i in "${!packages[@]}"; do packages[i]="$PWD/${packages[i]}"; done
+          sudo apt-get install -y "${packages[@]}" ros-lyrical-rclpy ros-lyrical-composition-interfaces
+      - name: Verify non-QNN playback and monitoring
+        shell: bash
+        env:
+          ROS_DOMAIN_ID: '97'
+          ROS_AUTOMATIC_DISCOVERY_RANGE: LOCALHOST
+        run: |
+          # shellcheck source=/dev/null
+          source /opt/ros/lyrical/setup.bash
+          python3 scripts/benchmark_smoke_test.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: benchmark-functional-results
+          path: functional-results
